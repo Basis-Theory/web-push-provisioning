@@ -146,7 +146,7 @@ const routes = {
       appId,
       mockSignatureSecret,
       cardTokenId: await getCardTokenId(),
-      cardholderInfo,
+      cardholderInfo: process.env.CARD_TOKEN_ID ? undefined : cardholderInfo,
     }),
   'POST /authorize-session': async (request, response) => {
     const { nonce } = await readJson(request);

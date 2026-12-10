@@ -35,7 +35,7 @@ Open <http://127.0.0.1:4173>. The server listens on loopback only, because it ho
 | `PUSH_PROVISIONING_ENVIRONMENT`      | `mock`                             | `mock`, `sandbox` or `production`.                                            |
 | `PUSH_PROVISIONING_SIGNATURE_SECRET` | required for `mock`                | The tenant's active `web` Signature Secret. The mock signs its nonce with it. |
 | `VISA_APP_ID`                        | required for the Visa environments | Visa AppID issued for the tenant.                                             |
-| `CARD_TOKEN_ID`                      | a sample card created on startup   | Card token to provision. It needs only a card number and expiration.          |
+| `CARD_TOKEN_ID`                      | a sample card created on startup   | Card token to provision. It must store the cardholder's details.              |
 | `PORT`                               | `4173`                             | Port the example listens on.                                                  |
 
 With the mock, the Signature Secret is sent to the browser. Use a dedicated test secret on a TEST tenant only, and keep that tenant for mock work: a TEST tenant has a single sandbox credential slot, so a tenant that holds Visa-issued sandbox credentials must never be used with the mock. Append `?scenario=<name>` to the URL to try the mock's [failure scenarios](../mock/README.md#scenarios), for example `?scenario=no-wallets`.
@@ -44,7 +44,7 @@ With the mock, the Signature Secret is sent to the browser. Use a dedicated test
 
 1. **Strong authentication comes first.** The Sign in button stands in for your portal's login. Start provisioning only for an authenticated member.
 2. **Session.** The page creates a Basis Theory session with the public key and sends its `nonce` to the backend. The backend authorizes the session with a `token:card:push-provision` rule scoped to the one card token by its id, so the session key cannot generate a payload for any other card.
-3. **Wallets.** The page passes the cardholder's name, phone number and billing address, which it got from the backend, as `cardholderInfo`. `getSupportedWallets` loads the Visa script into the `web_sdk_container_id` element, exchanges Visa's nonce for an encrypted card payload and returns the wallets the card can be added to. A page whose card tokens store those details leaves `cardholderInfo` out.
+3. **Wallets.** The page passes the cardholder's name, phone number and billing address, which it got from the backend, as `cardholderInfo`. `getSupportedWallets` loads the Visa script into the `web_sdk_container_id` element, exchanges Visa's nonce for an encrypted card payload and returns the wallets the card can be added to. A page whose card tokens store those details leaves `cardholderInfo` out, which is what the example does when you set `CARD_TOKEN_ID`.
 4. **Buttons.** `add-to-apple-wallet-button` and `add-to-google-wallet-button` are always in the DOM with those ids, and both wallets are always shown: the member may be adding the card to a different device. The Visa SDK binds the click, so the page calls each wallet handler before the click and only enables the button afterwards.
 5. **Result.** Each handler resolves with a `ProvisioningResult`. On success the page shows a confirmation; on a partial, unknown or failed result it shows the code, the correlation id and a retry. Either way the Visa session has ended, so the next attempt starts again from a new session.
 
