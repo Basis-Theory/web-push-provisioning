@@ -179,6 +179,9 @@ export type {
   VisaWebSdkFactory,
 } from '~src/handlers/visaSdk';
 export type {
+  CardArt,
+  CardholderAddress,
+  CardholderInfo,
   EncryptedCardPayloadRequest,
   EncryptedCardPayloadResponse,
 } from '~src/session';

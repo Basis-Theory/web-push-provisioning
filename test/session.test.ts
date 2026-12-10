@@ -10,6 +10,19 @@ const jsonResponse = (status: number, body: unknown) =>
     json: () => Promise.resolve(body),
   }) as Response;
 
+const cardholderInfo = {
+  name: 'Jane Doe',
+  phoneNumber: '+1-512-555-0100',
+  address: {
+    line1: '5 Central Drive',
+    line2: 'Apt 11',
+    city: 'Austin',
+    stateCode: 'TX',
+    postalCode: '78757',
+    countryCode: 'US',
+  },
+};
+
 describe('requestEncryptedCardPayload', () => {
   const fetchMock = jest.fn<Promise<Response>, [string, RequestInit]>();
   const requestEncryptedCardPayload = createRequestEncryptedCardPayload(
@@ -33,6 +46,8 @@ describe('requestEncryptedCardPayload', () => {
     const result = await requestEncryptedCardPayload({
       nonce: 'enc-nonce',
       tokenId: 'token-id',
+      cardholderInfo,
+      cardArt: { imageId: 'image', termsId: 'terms', profileId: 'profile' },
       correlationId: 'corr-1',
     });
 
@@ -47,6 +62,19 @@ describe('requestEncryptedCardPayload', () => {
     expect(JSON.parse(init.body as string)).toEqual({
       nonce: 'enc-nonce',
       token_id: 'token-id',
+      cardholder_info: {
+        name: 'Jane Doe',
+        phone_number: '+1-512-555-0100',
+        address: {
+          line1: '5 Central Drive',
+          line2: 'Apt 11',
+          city: 'Austin',
+          state_code: 'TX',
+          postal_code: '78757',
+          country_code: 'US',
+        },
+      },
+      card_art: { image_id: 'image', terms_id: 'terms', profile_id: 'profile' },
     });
     expect(init.headers).toMatchObject({
       'BT-API-KEY': 'key_test_123',
@@ -64,7 +92,11 @@ describe('requestEncryptedCardPayload', () => {
     );
 
     await expect(
-      requestEncryptedCardPayload({ nonce: 'old', tokenId: 'token-id' })
+      requestEncryptedCardPayload({
+        nonce: 'old',
+        tokenId: 'token-id',
+        cardholderInfo,
+      })
     ).rejects.toMatchObject({
       name: 'BasisTheoryPushProvisioningError',
       status: 400,
@@ -76,7 +108,11 @@ describe('requestEncryptedCardPayload', () => {
     fetchMock.mockResolvedValue(jsonResponse(502, {}));
 
     await expect(
-      requestEncryptedCardPayload({ nonce: 'n', tokenId: 'token-id' })
+      requestEncryptedCardPayload({
+        nonce: 'n',
+        tokenId: 'token-id',
+        cardholderInfo,
+      })
     ).rejects.toThrow('Payload request failed with status 502');
   });
 });

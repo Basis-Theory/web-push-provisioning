@@ -49,6 +49,18 @@ const basisTheory = async (pathname, body) => {
   return response;
 };
 
+const cardholderInfo = {
+  name: 'Jane Doe',
+  phoneNumber: '+1-512-555-0100',
+  address: {
+    line1: '5 Central Drive',
+    city: 'Austin',
+    stateCode: 'TX',
+    postalCode: '78757',
+    countryCode: 'US',
+  },
+};
+
 const createCardToken = async () => {
   const response = await basisTheory('/tokens', {
     type: 'card',
@@ -58,15 +70,6 @@ const createCardToken = async () => {
       expiration_month: 12,
       expiration_year: new Date().getFullYear() + 2,
       cvc: '123',
-      cardholder_name: 'Jane Doe',
-      billing_address: {
-        line1: '5 Central Drive',
-        city: 'Austin',
-        state_code: 'TX',
-        postal_code: '78757',
-        country_code: 'US',
-        phone_number: '+1-512-555-0100',
-      },
     },
   });
 
@@ -143,6 +146,7 @@ const routes = {
       appId,
       mockSignatureSecret,
       cardTokenId: await getCardTokenId(),
+      cardholderInfo: process.env.CARD_TOKEN_ID ? undefined : cardholderInfo,
     }),
   'POST /authorize-session': async (request, response) => {
     const { nonce } = await readJson(request);
