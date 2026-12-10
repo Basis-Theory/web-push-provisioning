@@ -28,8 +28,23 @@ const bt = BasisTheoryPushProvisioning('<SESSION_OR_PUBLIC_API_KEY>', {
 // Loads the Visa script, starts a Visa session, exchanges the nonce for an
 // encrypted card payload through the Basis Theory API, and asks Visa which
 // wallets the card can be added to.
-const { wallets, appleWallet, googleWallet } =
-  await bt.getSupportedWallets('<CARD_TOKEN_ID>');
+const { wallets, appleWallet, googleWallet } = await bt.getSupportedWallets(
+  '<CARD_TOKEN_ID>',
+  {
+    // Leave it out when the card token stores these details.
+    cardholderInfo: {
+      name: 'Jane Doe',
+      phoneNumber: '+1-512-555-0100',
+      address: {
+        line1: '5 Central Drive',
+        city: 'Austin',
+        stateCode: 'TX',
+        postalCode: '78757',
+        countryCode: 'US',
+      },
+    },
+  }
+);
 
 // wallets -> [{ name: 'APPLE', logoUrl, status: 'ELIGIBLE' }, { name: 'GOOGLE', ... }]
 // status is 'ELIGIBLE', 'PROVISIONED' or 'UNSUPPORTED'
@@ -66,10 +81,14 @@ The API key must be a Basis Theory session key or public key. Private keys must 
 
 ### `getSupportedWallets(cardTokenId, options?)`
 
-| Option          | Description                                                                                           |
-| --------------- | ----------------------------------------------------------------------------------------------------- |
-| `containerId`   | Element the Visa SDK renders into. When omitted a `web_sdk_container_id` div is appended to the body. |
-| `correlationId` | Sent to the Basis Theory API as `BT-TRACE-ID`.                                                        |
+| Option           | Description                                                                                                                                                                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `containerId`    | Element the Visa SDK renders into. When omitted a `web_sdk_container_id` div is appended to the body.                                                                                    |
+| `correlationId`  | Sent to the Basis Theory API as `BT-TRACE-ID`.                                                                                                                                           |
+| `cardholderInfo` | The cardholder's `name`, `phoneNumber` and `address` (`line1`, `line2`, `line3`, `city`, `stateCode`, `postalCode`, `countryCode`). Sent to the Basis Theory API and never to telemetry. |
+| `cardArt`        | Mastercard card art for this card: `imageId`, `termsId` and `profileId`. Leave it out to use the default configured for the tenant.                                                      |
+
+The wallets need the cardholder's name, phone number and billing address. Pass them as `cardholderInfo`, or store them on the card token as `cardholder_name` and a `billing_address` with `line1`, `city`, `state_code`, `postal_code`, `country_code` and `phone_number`. When both exist, `cardholderInfo` is used.
 
 Returns `{ wallets, appleWallet, googleWallet }`. A handler is present only when Visa returned that wallet for the card. Visa errors (for example `VDC_ERROR_409` lockout or `VPPW_ERROR_004` no wallets) reject with a `VisaSdkError` carrying `code` and `correlationId`; Basis Theory API errors reject with a `BasisTheoryPushProvisioningError`.
 
@@ -121,7 +140,7 @@ See [`examples/mock/README.md`](examples/mock/README.md) for the scenarios and o
 ## Prerequisites
 
 - A Basis Theory tenant enabled for push provisioning under the Basis Theory Visa program. Basis Theory enables the feature, sets the tenant's Visa source and credentials, and turns on BIN details enrichment, which the payload needs to report the card's funding type.
-- Card tokens that carry `cardholder_name` and a `billing_address` with `line1`, `city`, `state_code`, `postal_code`, `country_code` and `phone_number`.
+- Card tokens with a card number and expiration, and the cardholder's name, phone number and billing address, passed as `cardholderInfo` or stored on the token.
 - A tenant dedicated to mock testing, separate from the one that holds Visa-issued sandbox credentials.
 - Wallet onboarding (Apple and Google) owned by the card program.
 

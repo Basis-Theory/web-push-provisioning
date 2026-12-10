@@ -2,6 +2,7 @@ import { webcrypto } from 'crypto';
 import { TextEncoder } from 'util';
 import { BasisTheoryPushProvisioning, VISA_SDK_MOCK_URL } from '~src/index';
 import type { VisaWebSdkFactory } from '~src/handlers/visaSdk';
+import type { SupportedWalletsOptions } from '~src/wallets';
 
 type MockFactory = VisaWebSdkFactory & {
   mock: { configure: (c: object) => void; reset: () => void };
@@ -54,12 +55,33 @@ describe('wallet flow against the mock Visa web SDK', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
   });
 
-  const client = () =>
-    BasisTheoryPushProvisioning('key_test', {
+  const cardholderInfo = {
+    name: 'Jane Doe',
+    phoneNumber: '+1-512-555-0100',
+    address: {
+      line1: '5 Central Drive',
+      city: 'Austin',
+      stateCode: 'TX',
+      postalCode: '78757',
+      countryCode: 'US',
+    },
+  };
+
+  const client = (apiKey = 'key_test', telemetry = false) => {
+    const bt = BasisTheoryPushProvisioning(apiKey, {
       environment: 'mock',
       apiBaseUrl: 'https://api.flock-dev.com',
-      disableTelemetry: true,
+      disableTelemetry: !telemetry,
     });
+
+    return {
+      ...bt,
+      getSupportedWallets: (
+        cardTokenId: string,
+        options: SupportedWalletsOptions = {}
+      ) => bt.getSupportedWallets(cardTokenId, { cardholderInfo, ...options }),
+    };
+  };
 
   const click = async (id: string) => {
     await tick();
@@ -111,11 +133,46 @@ describe('wallet flow against the mock Visa web SDK', () => {
     const body = JSON.parse(init.body as string) as {
       nonce: string;
       token_id: string;
+      cardholder_info: unknown;
     };
     expect(body.token_id).toBe('token-1');
     expect(body.nonce.split('.')).toHaveLength(3);
+    expect(body.cardholder_info).toEqual({
+      name: 'Jane Doe',
+      phone_number: '+1-512-555-0100',
+      address: {
+        line1: '5 Central Drive',
+        city: 'Austin',
+        state_code: 'TX',
+        postal_code: '78757',
+        country_code: 'US',
+      },
+    });
     expect(init.headers).toMatchObject({ 'BT-TRACE-ID': 'corr-1' });
     expect(document.getElementById('web_sdk_container_id')).not.toBeNull();
+  });
+
+  it('never sends the cardholder details to telemetry', async () => {
+    const bt = client('key_test', true);
+
+    const { appleWallet } = await bt.getSupportedWallets('token-1');
+    const pending = appleWallet!();
+    await click('add-to-apple-wallet-button');
+    await pending;
+
+    const telemetry = fetchMock.mock.calls
+      .filter(([url]) => url.includes('datadoghq.com'))
+      .map(([, init]) => init.body as string);
+
+    expect(telemetry.length).toBeGreaterThan(0);
+    for (const value of [
+      'Jane Doe',
+      '512-555-0100',
+      '5 Central Drive',
+      '78757',
+    ]) {
+      expect(telemetry.join('\n')).not.toContain(value);
+    }
   });
 
   it('resolves the Apple handler with a success result and logs out', async () => {
@@ -141,10 +198,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
   });
 
   it('reports the result with the Visa correlation id and the API trace id', async () => {
-    const bt = BasisTheoryPushProvisioning('key_test', {
-      environment: 'mock',
-      apiBaseUrl: 'https://api.flock-dev.com',
-    });
+    const bt = client('key_test', true);
     const { appleWallet } = await bt.getSupportedWallets('token-1');
 
     const pending = appleWallet!();
@@ -207,7 +261,9 @@ describe('wallet flow against the mock Visa web SDK', () => {
         return sdk;
       }) as VisaWebSdkFactory;
 
-      const { appleWallet, googleWallet } = await bt.getSupportedWallets('t');
+      const { appleWallet, googleWallet } = await bt.getSupportedWallets('t', {
+        cardholderInfo,
+      });
       const setups: unknown[] = [];
       const sdk = captured.instances[0].pushProvisioningSdk;
       const { setupPushProvisionSDK } = sdk;

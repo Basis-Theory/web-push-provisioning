@@ -163,6 +163,7 @@
       const { wallets, appleWallet, googleWallet } =
         await client.getSupportedWallets(config.cardTokenId, {
           containerId: 'web_sdk_container_id',
+          cardholderInfo: config.cardholderInfo,
         });
 
       if (!isCurrent()) {

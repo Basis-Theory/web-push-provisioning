@@ -17,6 +17,8 @@ import {
   VisaWalletSetupOptions,
 } from '~src/handlers/visaSdk';
 import type {
+  CardArt,
+  CardholderInfo,
   EncryptedCardPayloadRequest,
   EncryptedCardPayloadResponse,
 } from '~src/session';
@@ -69,6 +71,17 @@ export type SupportedWalletsOptions = {
    */
   containerId?: string;
   correlationId?: string;
+  /**
+   * The cardholder's name, phone number and billing address. The SDK sends
+   * them to the Basis Theory API with the session key. Leave it out when the
+   * card token stores them.
+   */
+  cardholderInfo?: CardholderInfo;
+  /**
+   * Mastercard card art for this card. Leave it out to use the default
+   * configured for your tenant.
+   */
+  cardArt?: CardArt;
 };
 
 export type SupportedWalletsResponse = {
@@ -335,6 +348,8 @@ export const createWalletFlow = ({
       ({ encryptedCardPayload, traceId } = await requestEncryptedCardPayload({
         nonce,
         tokenId: cardTokenId,
+        cardholderInfo: options.cardholderInfo,
+        cardArt: options.cardArt,
         correlationId: options.correlationId,
       }));
       supported = await sdk.getSupportedWallets(encryptedCardPayload);
