@@ -28,7 +28,8 @@ const mockSignatureSecret =
   environment === 'mock'
     ? required('PUSH_PROVISIONING_SIGNATURE_SECRET')
     : undefined;
-const appId = environment === 'mock' ? undefined : required('VISA_APP_ID');
+const appId =
+  environment === 'mock' ? undefined : required('PUSH_PROVISIONING_APP_ID');
 
 const basisTheory = async (pathname, body) => {
   const response = await fetch(`${apiBaseUrl}${pathname}`, {

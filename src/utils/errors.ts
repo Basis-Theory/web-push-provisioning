@@ -1,3 +1,5 @@
+import { ERROR_CODES } from '~src/constants';
+
 type ApiError = {
   title?: string;
   status?: number;
@@ -12,13 +14,21 @@ type BasisTheoryPushProvisioningError = Error & {
   errors?: Record<string, string[]>;
 };
 
+type ErrorCode =
+  | 'session_locked'
+  | 'session_invalid'
+  | 'session_not_started'
+  | 'no_wallets_available'
+  | 'button_not_found'
+  | 'network_error';
+
 /**
- * An error raised by the Visa web SDK. `code` is Visa's error code
- * (`VDC_ERROR_*`, `VPPW_ERROR_*`, `VW_ERROR_*`) and `correlationId` is the
- * reference Visa support asks for.
+ * An error raised while talking to the card network. `networkCode` is an
+ * opaque code for support and can change: branch on `code`.
  */
-type VisaSdkError = Error & {
-  code?: string;
+type NetworkSdkError = Error & {
+  code: ErrorCode;
+  networkCode?: string;
   correlationId?: string;
 };
 
@@ -45,27 +55,59 @@ const processApiError = (apiError: ApiError): never => {
   throw createError(apiError);
 };
 
-const toVisaSdkError = (cause: unknown): VisaSdkError => {
-  const source = (
-    typeof cause === 'object' && cause !== null ? cause : {}
-  ) as Partial<VisaSdkError>;
+// The same codes are reported under two prefixes.
+const canonicalCode = (code?: string): string | undefined =>
+  code?.replace(/^VW_PP_/u, 'VPPW_');
+
+const errorCodeOf = <T extends string>(
+  reported: string | undefined,
+  fallback: T
+): ErrorCode | T => {
+  const code = canonicalCode(reported);
+
+  return (code && ERROR_CODES[code]) || fallback;
+};
+
+const toNetworkSdkError = (cause: unknown): NetworkSdkError => {
+  if (cause instanceof Error && cause.name === 'NetworkSdkError') {
+    return cause as NetworkSdkError;
+  }
+
+  const source = (typeof cause === 'object' && cause !== null ? cause : {}) as {
+    message?: unknown;
+    code?: unknown;
+    correlationId?: unknown;
+  };
   const message =
     typeof source.message === 'string' && source.message
       ? source.message
       : typeof cause === 'string'
         ? cause
-        : 'The Visa web SDK reported an error';
+        : 'The network SDK reported an error';
+  const networkCode = typeof source.code === 'string' ? source.code : undefined;
 
   const error = (
     cause instanceof Error ? cause : new Error(message)
-  ) as VisaSdkError;
-  error.name = 'VisaSdkError';
-  error.code = typeof source.code === 'string' ? source.code : undefined;
+  ) as NetworkSdkError;
+  error.name = 'NetworkSdkError';
+  error.code = errorCodeOf(networkCode, 'network_error');
+  error.networkCode = networkCode;
   error.correlationId =
     typeof source.correlationId === 'string' ? source.correlationId : undefined;
 
   return error;
 };
 
-export { isApiError, processApiError, toVisaSdkError };
-export type { ApiError, BasisTheoryPushProvisioningError, VisaSdkError };
+export {
+  canonicalCode,
+  errorCodeOf,
+  isApiError,
+  processApiError,
+  toNetworkSdkError,
+};
+export type {
+  ApiError,
+  BasisTheoryPushProvisioningError,
+  ErrorCode,
+  NetworkSdkError,
+};

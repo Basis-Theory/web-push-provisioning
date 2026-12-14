@@ -1,6 +1,6 @@
 # `web-push-provisioning`
 
-Browser SDK that lets a cardholder add a Basis Theory vaulted card to Apple Pay or Google Wallet from a web page, without the card number ever reaching the page. It wraps the Visa Digital Enablement (VDE) JavaScript SDK and exchanges the Visa session nonce for an encrypted card payload through the Basis Theory API.
+Browser SDK that lets a cardholder add a Basis Theory vaulted card to Apple Pay or Google Wallet from a web page, without the card number ever reaching the page. It wraps the card network's JavaScript SDK and exchanges the network session nonce for an encrypted card payload through the Basis Theory API.
 
 ## Install
 
@@ -10,7 +10,7 @@ npm install @basis-theory/web-push-provisioning
 
 ## Usage
 
-The page needs a button per wallet in the DOM before provisioning starts: the Visa SDK binds the click itself and opens the wallet's own window. Always show both wallets on web, since the cardholder may be adding the card to a different device.
+The page needs a button per wallet in the DOM before provisioning starts: the network SDK binds the click itself and opens the wallet's own window. Always show both wallets on web, since the cardholder may be adding the card to a different device.
 
 ```html
 <button id="add-to-apple-wallet-button">Add to Apple Wallet</button>
@@ -22,11 +22,11 @@ import { BasisTheoryPushProvisioning } from '@basis-theory/web-push-provisioning
 
 const bt = BasisTheoryPushProvisioning('<SESSION_OR_PUBLIC_API_KEY>', {
   environment: 'sandbox', // or 'production'
-  appId: '<VISA_APP_ID>',
+  appId: '<APP_ID>',
 });
 
-// Loads the Visa script, starts a Visa session, exchanges the nonce for an
-// encrypted card payload through the Basis Theory API, and asks Visa which
+// Loads the network script, starts a session, exchanges its nonce for an
+// encrypted card payload through the Basis Theory API, and asks which
 // wallets the card can be added to.
 const { wallets, appleWallet, googleWallet } = await bt.getSupportedWallets(
   '<CARD_TOKEN_ID>',
@@ -57,10 +57,10 @@ function showResult(result) {
   if (result.success) {
     // Card added. Call getSupportedWallets again to refresh the status.
   } else if (result.status === 'unknown') {
-    // Visa could not confirm the outcome: the card may still be added.
+    // The outcome could not be confirmed: the card may still be added.
     // Ask the cardholder to check their device before retrying.
   } else {
-    // result.status is 'partial' or 'error'; log result.correlationId for Visa support.
+    // result.status is 'partial' or 'error'; log result.correlationId for support.
   }
 }
 ```
@@ -69,32 +69,34 @@ The API key must be a Basis Theory session key or public key. Private keys must 
 
 ### Options
 
-| Option             | Description                                                                      |
-| ------------------ | -------------------------------------------------------------------------------- |
-| `environment`      | `sandbox` (default), `production`, or `mock`; selects the Visa script.           |
-| `appId`            | Visa AppID issued for the tenant. Required for `sandbox` and `production`.       |
-| `apiBaseUrl`       | Overrides the Basis Theory API host.                                             |
-| `region`           | `us` or `eu`; selects a regional API host. `apiBaseUrl` takes precedence.        |
-| `locale`           | Language for Google Wallet's window, for example `en-US`.                        |
-| `visaSdkUrl`       | Overrides the Visa script URL, for example to point at a local copy of the mock. |
-| `disableTelemetry` | Disables SDK telemetry.                                                          |
+| Option             | Description                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `environment`      | `sandbox` (default), `production`, or `mock`; selects the network script.           |
+| `appId`            | AppID issued to you during onboarding. Required for `sandbox` and `production`.     |
+| `apiBaseUrl`       | Overrides the Basis Theory API host.                                                |
+| `region`           | `us` or `eu`; selects a regional API host. `apiBaseUrl` takes precedence.           |
+| `locale`           | Language for Google Wallet's window, for example `en-US`.                           |
+| `networkSdkUrl`    | Overrides the network script URL, for example to point at a local copy of the mock. |
+| `disableTelemetry` | Disables SDK telemetry.                                                             |
 
 ### `getSupportedWallets(cardTokenId, options?)`
 
 | Option           | Description                                                                                                                                                                              |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `containerId`    | Element the Visa SDK renders into. When omitted a `web_sdk_container_id` div is appended to the body.                                                                                    |
+| `containerId`    | Element the network SDK renders into. When omitted a `web_sdk_container_id` div is appended to the body.                                                                                 |
 | `correlationId`  | Sent to the Basis Theory API as `BT-TRACE-ID`.                                                                                                                                           |
 | `cardholderInfo` | The cardholder's `name`, `phoneNumber` and `address` (`line1`, `line2`, `line3`, `city`, `stateCode`, `postalCode`, `countryCode`). Sent to the Basis Theory API and never to telemetry. |
 | `cardArt`        | Mastercard card art for this card: `imageId`, `termsId` and `profileId`. Leave it out to use the default configured for the tenant.                                                      |
 
 The wallets need the cardholder's name, phone number and billing address. Pass them as `cardholderInfo`, or store them on the card token as `cardholder_name` and a `billing_address` with `line1`, `city`, `state_code`, `postal_code`, `country_code` and `phone_number`. When both exist, `cardholderInfo` is used.
 
-Returns `{ wallets, appleWallet, googleWallet }`. A handler is present only when Visa returned that wallet for the card. Visa errors (for example `VDC_ERROR_409` lockout or `VPPW_ERROR_004` no wallets) reject with a `VisaSdkError` carrying `code` and `correlationId`; Basis Theory API errors reject with a `BasisTheoryPushProvisioningError`.
+Returns `{ wallets, appleWallet, googleWallet }`. A handler is present only when that wallet was returned for the card. Failures from the network SDK reject with a `NetworkSdkError` carrying `code`, `networkCode` and `correlationId`; Basis Theory API errors reject with a `BasisTheoryPushProvisioningError`.
+
+`NetworkSdkError.code` is one of `session_locked` (too many attempts; wait before retrying), `session_invalid` (the session expired or was rejected; start again), `session_not_started`, `no_wallets_available` (the card cannot be added to any wallet), `button_not_found` (the wallet's button is not in the DOM) or `network_error`.
 
 ### Wallet handlers
 
-Call a handler before the cardholder clicks, not from the click: it binds the button through the Visa SDK and resolves with a `ProvisioningResult` when the wallet flow completes. Call both handlers together, as in the example above: handlers called in the same tick are set up with a single Visa call.
+Call a handler before the cardholder clicks, not from the click: it binds the button through the network SDK and resolves with a `ProvisioningResult` when the wallet flow completes. Call both handlers together, as in the example above: handlers called in the same tick are set up with a single network call.
 
 | Option                         | Wallet | Description                                                                 |
 | ------------------------------ | ------ | --------------------------------------------------------------------------- |
@@ -102,34 +104,35 @@ Call a handler before the cardholder clicks, not from the click: it binds the bu
 | `provisionCardToGoogleAccount` | Google | Also save the card to the Google account. Defaults to `false`.              |
 | `provisionDeviceToken`         | Google | Add the card to the cardholder's Android devices. Defaults to `true`.       |
 
-At least one of the two Google options must stay `true`. `provisionCardToGoogleAccount` shares the card number with Google: enable it only when Visa has configured it for your program and your page carries the cardholder disclosures and consent it requires. A handler rejects with a `VisaSdkError` when Visa fails to set its wallet up (for example `VPPW_ERROR_002` when the button is not in the DOM); the other wallet's handler is not affected.
+At least one of the two Google options must stay `true`. `provisionCardToGoogleAccount` shares the card number with Google: enable it only when the network has configured it for your program and your page carries the cardholder disclosures and consent it requires. A handler rejects with a `NetworkSdkError` when its wallet cannot be set up (for example `button_not_found`); the other wallet's handler is not affected.
 
 `ProvisioningResult`:
 
-| Field            | Description                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `success`        | `true` only when Visa reported the card as added (`VPPW_1200`, `VPPW_1206`, `VPPW_2002`, `VPPW_2003`, `VPPW_2004`). |
-| `status`         | `success`, `partial` (`VPPW_2005`, `VPPW_2006`), `unknown` (`VPPW_1201`, `VPPW_110001`, `VPPW_110002`) or `error`.  |
-| `code`           | First Visa result or error code.                                                                                    |
-| `message`        | Visa message for `code`.                                                                                            |
-| `codes`          | Every code Visa reported. Google Wallet can report more than one.                                                   |
-| `nonFatalErrors` | Problems Google Wallet reported alongside a result that still went through.                                         |
-| `correlationId`  | Visa correlation id; Visa support needs it.                                                                         |
-| `wallet`         | `APPLE` or `GOOGLE`.                                                                                                |
+| Field            | Description                                                                                                                                          |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `success`        | `true` only when the card was reported as added.                                                                                                     |
+| `status`         | `success`, `partial`, `unknown` or `error`.                                                                                                          |
+| `code`           | `card_added`, `card_added_to_some_devices`, `card_partially_added`, `outcome_unknown`, `provisioning_failed`, or one of the `NetworkSdkError` codes. |
+| `message`        | Message reported with the result, when there is one.                                                                                                 |
+| `networkCode`    | Opaque code for support. Its values can change: do not branch on it.                                                                                 |
+| `networkCodes`   | Every opaque code reported. Google Wallet can report more than one.                                                                                  |
+| `nonFatalErrors` | Problems Google Wallet reported alongside a result that still went through, each with `networkCode` and `message`.                                   |
+| `correlationId`  | Id of the attempt; support needs it.                                                                                                                 |
+| `wallet`         | `APPLE` or `GOOGLE`.                                                                                                                                 |
 
-`unknown` means Visa could not confirm the outcome and the card may still reach the device, so do not present it as a failure. `VPPW_1206` means the card was added to some of the Apple devices the cardholder selected.
+`unknown` means the outcome could not be confirmed and the card may still reach the device, so do not present it as a failure. `card_added_to_some_devices` means the card was added to some of the Apple devices the cardholder selected. `card_partially_added` means Google Wallet added the card to the device or to the Google account, but not both.
 
-Once any wallet reports a result the Visa session ends (`logout()`), so the other wallet's handler stays pending and the page should call `getSupportedWallets` again. The session also ends when the page is hidden or unloaded, and on an explicit `bt.logout()`.
+Once any wallet reports a result the network session ends (`logout()`), so the other wallet's handler stays pending and the page should call `getSupportedWallets` again. The session also ends when the page is hidden or unloaded, and on an explicit `bt.logout()`.
 
-### Mock Visa SDK for dev and UAT
+### Mock network SDK for dev and UAT
 
-Until Visa provisions an AppID, the dev CDN serves a mock of the Visa script that issues real HS256 nonces signed with the tenant's test Signature Secret. Dev and UAT integrations both load it from there with `environment: 'mock'`; no `appId` is needed. Configure the secret before the first `getSupportedWallets` call, either by defining `window.WebSDKMockConfig` before the script loads or by preloading the script:
+Until you have an AppID, the dev CDN serves a mock of the network script that works with the tenant's test Signature Secret. Dev and UAT integrations both load it from there with `environment: 'mock'`; no `appId` is needed. Configure the secret before the first `getSupportedWallets` call, either by defining `window.WebSDKMockConfig` before the script loads or by preloading the script:
 
 ```typescript
 const bt = BasisTheoryPushProvisioning('<PUBLIC_API_KEY>', {
   environment: 'mock',
 });
-await bt.loadVisaSdk();
+await bt.loadNetworkSdk();
 window.WebSDK.mock.configure({
   signatureSecret: '<tenant test signature secret>',
 });
@@ -139,9 +142,9 @@ See [`examples/mock/README.md`](examples/mock/README.md) for the scenarios and o
 
 ## Prerequisites
 
-- A Basis Theory tenant enabled for push provisioning under the Basis Theory Visa program. Basis Theory enables the feature, sets the tenant's Visa source and credentials, and turns on BIN details enrichment, which the payload needs to report the card's funding type.
+- A Basis Theory tenant enabled for push provisioning. Basis Theory enables the feature, stores the tenant's network credentials, and turns on BIN details enrichment, which the payload needs to report the card's funding type.
 - Card tokens with a card number and expiration, and the cardholder's name, phone number and billing address, passed as `cardholderInfo` or stored on the token.
-- A tenant dedicated to mock testing, separate from the one that holds Visa-issued sandbox credentials.
+- A tenant dedicated to mock testing, separate from the one that holds network-issued sandbox credentials.
 - Wallet onboarding (Apple and Google) owned by the card program.
 
 ## Development

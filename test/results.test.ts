@@ -2,18 +2,18 @@ import { mapProvisioningResult } from '~src/handlers/results';
 
 describe('mapProvisioningResult', () => {
   it.each([
-    ['VPPW_1200', 'success'],
-    ['VPPW_1206', 'success'],
-    ['VPPW_1201', 'unknown'],
-    ['VPPW_110001', 'unknown'],
-    ['VPPW_110002', 'unknown'],
-    ['VPPW_1202', 'error'],
-    ['VPPW_9999', 'error'],
-  ])('maps the Apple result %s to %s', (code, status) => {
+    ['VPPW_1200', 'success', 'card_added'],
+    ['VPPW_1206', 'success', 'card_added_to_some_devices'],
+    ['VPPW_1201', 'unknown', 'outcome_unknown'],
+    ['VPPW_110001', 'unknown', 'outcome_unknown'],
+    ['VPPW_110002', 'unknown', 'outcome_unknown'],
+    ['VPPW_1202', 'error', 'provisioning_failed'],
+    ['VPPW_9999', 'error', 'provisioning_failed'],
+  ])('maps the Apple result %s to %s', (networkCode, status, code) => {
     expect(
       mapProvisioningResult(
         'APPLE',
-        { result: { code, message: 'm' } },
+        { result: { code: networkCode, message: 'm' } },
         'session_VMCP'
       )
     ).toEqual({
@@ -22,23 +22,24 @@ describe('mapProvisioningResult', () => {
       status,
       code,
       message: 'm',
-      codes: [code],
+      networkCode,
+      networkCodes: [networkCode],
       nonFatalErrors: [],
       correlationId: 'session_VMCP',
     });
   });
 
   it.each([
-    ['VPPW_2002', 'success'],
-    ['VPPW_2003', 'success'],
-    ['VPPW_2004', 'success'],
-    ['VPPW_2005', 'partial'],
-    ['VPPW_2006', 'partial'],
-  ])('maps the Google result %s to %s', (code, status) => {
+    ['VPPW_2002', 'success', 'card_added'],
+    ['VPPW_2003', 'success', 'card_added'],
+    ['VPPW_2004', 'success', 'card_added'],
+    ['VPPW_2005', 'partial', 'card_partially_added'],
+    ['VPPW_2006', 'partial', 'card_partially_added'],
+  ])('maps the Google result %s to %s', (networkCode, status, code) => {
     expect(
       mapProvisioningResult('GOOGLE', {
         result: {
-          resultCodes: [{ code, message: 'm' }],
+          resultCodes: [{ code: networkCode, message: 'm' }],
           nonFatalErrors: [{ code: 'E1', message: 'n' }],
         },
       })
@@ -47,8 +48,8 @@ describe('mapProvisioningResult', () => {
       status,
       code,
       message: 'm',
-      codes: [code],
-      nonFatalErrors: [{ code: 'E1', message: 'n' }],
+      networkCodes: [networkCode],
+      nonFatalErrors: [{ networkCode: 'E1', message: 'n' }],
     });
   });
 
@@ -69,9 +70,10 @@ describe('mapProvisioningResult', () => {
       wallet: 'APPLE',
       success: false,
       status: 'error',
-      code: 'VPPW_ERROR_1444',
+      code: 'provisioning_failed',
       message: 'd',
-      codes: ['VPPW_ERROR_1444'],
+      networkCode: 'VPPW_ERROR_1444',
+      networkCodes: ['VPPW_ERROR_1444'],
       nonFatalErrors: [],
       correlationId: 'abc_VMCP',
     });
@@ -94,17 +96,27 @@ describe('mapProvisioningResult', () => {
     ).toMatchObject({
       success: false,
       status: 'error',
-      code: 'VPPW_ERROR_2007',
+      code: 'provisioning_failed',
       message: 'd',
-      codes: ['VPPW_ERROR_2007', 'VPPW_ERROR_2305'],
+      networkCodes: ['VPPW_ERROR_2007', 'VPPW_ERROR_2305'],
       correlationId: 'session_VMCP',
     });
   });
 
-  it('reads the codes Visa reports when its legacy mapping is off', () => {
+  it('names the errors it knows', () => {
+    expect(
+      mapProvisioningResult('APPLE', { error: { code: 'VPPW_ERROR_004' } })
+    ).toMatchObject({ status: 'error', code: 'no_wallets_available' });
+  });
+
+  it('reads codes reported under the other prefix', () => {
     expect(
       mapProvisioningResult('APPLE', { result: { code: 'VW_PP_1200' } })
-    ).toMatchObject({ success: true, code: 'VW_PP_1200' });
+    ).toMatchObject({
+      success: true,
+      code: 'card_added',
+      networkCode: 'VW_PP_1200',
+    });
     expect(
       mapProvisioningResult('APPLE', { result: { code: 'VW_PP_1201' } })
     ).toMatchObject({ status: 'unknown' });
@@ -120,10 +132,15 @@ describe('mapProvisioningResult', () => {
     expect(mapProvisioningResult('APPLE', undefined)).toMatchObject({
       success: false,
       status: 'error',
-      codes: [],
+      code: 'provisioning_failed',
+      networkCodes: [],
     });
     expect(
       mapProvisioningResult('GOOGLE', { result: { resultCodes: [] } })
-    ).toMatchObject({ success: false, status: 'error', code: undefined });
+    ).toMatchObject({
+      success: false,
+      status: 'error',
+      networkCode: undefined,
+    });
   });
 });

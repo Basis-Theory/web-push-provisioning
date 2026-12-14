@@ -1,10 +1,10 @@
 import { webcrypto } from 'crypto';
 import { TextEncoder } from 'util';
-import { BasisTheoryPushProvisioning, VISA_SDK_MOCK_URL } from '~src/index';
-import type { VisaWebSdkFactory } from '~src/handlers/visaSdk';
+import { BasisTheoryPushProvisioning, NETWORK_SDK_MOCK_URL } from '~src/index';
+import type { NetworkWebSdkFactory } from '~src/handlers/networkSdk';
 import type { SupportedWalletsOptions } from '~src/wallets';
 
-type MockFactory = VisaWebSdkFactory & {
+type MockFactory = NetworkWebSdkFactory & {
   mock: { configure: (c: object) => void; reset: () => void };
 };
 
@@ -20,7 +20,7 @@ const payloadResponse = (encryptedCardPayload: string) =>
       Promise.resolve({ encrypted_card_payload: encryptedCardPayload }),
   }) as Response;
 
-describe('wallet flow against the mock Visa web SDK', () => {
+describe('wallet flow against the mock network SDK', () => {
   let WebSDK: MockFactory;
   const fetchMock = jest.fn<Promise<Response>, [string, RequestInit]>();
 
@@ -39,7 +39,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
     // jsdom never executes injected scripts: register the mock's tag so the
     // loader finds the global already defined by the expected url.
     const tag = document.createElement('script');
-    tag.src = VISA_SDK_MOCK_URL;
+    tag.src = NETWORK_SDK_MOCK_URL;
     document.head.appendChild(tag);
   });
 
@@ -93,8 +93,8 @@ describe('wallet flow against the mock Visa web SDK', () => {
   // creates; restore() puts the real factory back.
   const captureSdk = () => {
     const real = WebSDK;
-    const instances: ReturnType<VisaWebSdkFactory>[] = [];
-    const capturing: VisaWebSdkFactory = (options) => {
+    const instances: ReturnType<NetworkWebSdkFactory>[] = [];
+    const capturing: NetworkWebSdkFactory = (options) => {
       const sdk = real(options);
       instances.push(sdk);
       return sdk;
@@ -186,9 +186,10 @@ describe('wallet flow against the mock Visa web SDK', () => {
       wallet: 'APPLE',
       success: true,
       status: 'success',
-      code: 'VPPW_1200',
+      code: 'card_added',
       message: expect.any(String) as string,
-      codes: ['VPPW_1200'],
+      networkCode: 'VPPW_1200',
+      networkCodes: ['VPPW_1200'],
       nonFatalErrors: [],
       correlationId: expect.stringMatching(/_VMCP$/u) as string,
     });
@@ -197,7 +198,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
     await expect(appleWallet!()).rejects.toThrow('session has ended');
   });
 
-  it('reports the result with the Visa correlation id and the API trace id', async () => {
+  it('reports the result with the correlation id and the API trace id', async () => {
     const bt = client('key_test', true);
     const { appleWallet } = await bt.getSupportedWallets('token-1');
 
@@ -213,7 +214,8 @@ describe('wallet flow against the mock Visa web SDK', () => {
       expect.objectContaining({
         message: 'push-provisioning-result',
         wallet: 'APPLE',
-        code: 'VPPW_1200',
+        code: 'card_added',
+        networkCode: 'VPPW_1200',
         correlationId: result.correlationId,
         traceId: 'trace-1',
       })
@@ -232,7 +234,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
     await expect(google).resolves.toMatchObject({
       wallet: 'GOOGLE',
       success: true,
-      code: 'VPPW_2002',
+      code: 'card_added',
     });
     // Apple's handler stays pending: its session is gone.
     let settled = false;
@@ -243,7 +245,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
     expect(settled).toBe(false);
   });
 
-  it('sets up both wallets in one Visa call and passes the locale', async () => {
+  it('sets up both wallets in one network call and passes the locale', async () => {
     const captured = captureSdk();
 
     try {
@@ -254,12 +256,13 @@ describe('wallet flow against the mock Visa web SDK', () => {
         locale: 'es-ES',
       });
       const locales: string[] = [];
-      const real = (window as unknown as { WebSDK: VisaWebSdkFactory }).WebSDK;
+      const real = (window as unknown as { WebSDK: NetworkWebSdkFactory })
+        .WebSDK;
       (window as unknown as { WebSDK: unknown }).WebSDK = ((options) => {
         const sdk = real(options);
         sdk.setLocale = (locale) => locales.push(locale);
         return sdk;
-      }) as VisaWebSdkFactory;
+      }) as NetworkWebSdkFactory;
 
       const { appleWallet, googleWallet } = await bt.getSupportedWallets('t', {
         cardholderInfo,
@@ -287,7 +290,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
     }
   });
 
-  it('passes the Google options and button id to the Visa SDK', async () => {
+  it('passes the Google options and button id to the network SDK', async () => {
     const captured = captureSdk();
 
     try {
@@ -333,7 +336,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
     }
   });
 
-  it('logs out of Visa when the payload exchange fails after initialize', async () => {
+  it('logs out of the network when the payload exchange fails after initialize', async () => {
     const captured = captureSdk();
     fetchMock.mockResolvedValue({
       ok: false,
@@ -408,7 +411,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
 
   it('logs out a superseded call whose initialize finished after the newer call failed', async () => {
     const captured = captureSdk();
-    const real = (window as unknown as { WebSDK: VisaWebSdkFactory }).WebSDK;
+    const real = (window as unknown as { WebSDK: NetworkWebSdkFactory }).WebSDK;
     // Resolves with a function that lets the deferred initialize() finish,
     // once the older call has actually reached it.
     const initializeStarted = new Promise<() => void>((started) => {
@@ -420,7 +423,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
             initialize.call(sdk)
           );
         return sdk;
-      }) as VisaWebSdkFactory;
+      }) as NetworkWebSdkFactory;
     });
 
     try {
@@ -464,7 +467,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
         wallet: 'GOOGLE',
         success: false,
         status: 'partial',
-        code: 'VPPW_2005',
+        code: 'card_partially_added',
       }),
     ]);
   });
@@ -485,9 +488,10 @@ describe('wallet flow against the mock Visa web SDK', () => {
       wallet: 'APPLE',
       success: false,
       status: 'error',
-      code: 'VPPW_ERROR_2007',
+      code: 'provisioning_failed',
       message: 'Declined',
-      codes: ['VPPW_ERROR_2007'],
+      networkCode: 'VPPW_ERROR_2007',
+      networkCodes: ['VPPW_ERROR_2007'],
       nonFatalErrors: [],
       correlationId: expect.stringMatching(/_VMCP$/u) as string,
     });
@@ -505,7 +509,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
     await expect(pending).resolves.toMatchObject({
       success: false,
       status: 'unknown',
-      code: 'VPPW_1201',
+      code: 'outcome_unknown',
     });
   });
 
@@ -515,50 +519,51 @@ describe('wallet flow against the mock Visa web SDK', () => {
 
     const google = googleWallet!();
     await expect(appleWallet!({ buttonId: 'nope' })).rejects.toMatchObject({
-      name: 'VisaSdkError',
-      code: 'VPPW_ERROR_002',
+      name: 'NetworkSdkError',
+      code: 'button_not_found',
     });
     await click('add-to-google-wallet-button');
 
     await expect(google).resolves.toMatchObject({ success: true });
   });
 
-  it('rejects the handler when Visa fails the whole setup', async () => {
+  it('rejects the handler when the network fails the whole setup', async () => {
     WebSDK.mock.configure({ nonceTtlMs: 200 });
     const { appleWallet } = await client().getSupportedWallets('t');
     await new Promise((resolve) => setTimeout(resolve, 250));
 
     await expect(appleWallet!()).rejects.toMatchObject({
-      name: 'VisaSdkError',
-      code: 'VDC_ERROR_403',
+      name: 'NetworkSdkError',
+      code: 'session_invalid',
       correlationId: expect.stringMatching(/_VMCP$/u) as string,
     });
   });
 
-  it('rejects the handler with a Visa error when the button is missing', async () => {
+  it('rejects the handler with a network error when the button is missing', async () => {
     const bt = client();
     const { appleWallet } = await bt.getSupportedWallets('t');
 
     await expect(appleWallet!({ buttonId: 'nope' })).rejects.toMatchObject({
-      name: 'VisaSdkError',
-      code: 'VPPW_ERROR_002',
+      name: 'NetworkSdkError',
+      code: 'button_not_found',
+      networkCode: 'VPPW_ERROR_002',
       correlationId: expect.stringMatching(/_VMCP$/u) as string,
     });
   });
 
   it.each([
-    ['lockout', 'VDC_ERROR_409'],
-    ['no-wallets', 'VPPW_ERROR_004'],
-  ])('surfaces the %s scenario as a Visa error', async (scenario, code) => {
+    ['lockout', 'session_locked'],
+    ['no-wallets', 'no_wallets_available'],
+  ])('surfaces the %s scenario as a network error', async (scenario, code) => {
     WebSDK.mock.configure({ scenario });
 
     await expect(client().getSupportedWallets('t')).rejects.toMatchObject({
-      name: 'VisaSdkError',
+      name: 'NetworkSdkError',
       code,
     });
   });
 
-  it('surfaces payload API errors before calling Visa', async () => {
+  it('surfaces payload API errors before calling the network', async () => {
     fetchMock.mockResolvedValue({
       ok: false,
       status: 400,
@@ -602,7 +607,7 @@ describe('wallet flow against the mock Visa web SDK', () => {
     await expect(second.googleWallet!()).rejects.toThrow('session has ended');
   });
 
-  it('omits the handler for a wallet Visa did not return', async () => {
+  it('omits the handler for a wallet the network did not return', async () => {
     WebSDK.mock.configure({
       wallets: [
         { walletName: 'APPLE', walletLogo: '', walletStatus: 'ELIGIBLE' },

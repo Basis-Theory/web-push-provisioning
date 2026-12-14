@@ -1,9 +1,13 @@
-import { ENVIRONMENTS, Environment, VISA_SDK_BASE_URLS } from '~src/constants';
 import {
-  VisaWebSdkFactory,
-  createVisaSdkAdapter,
-  loadVisaSdkFactory,
-} from '~src/handlers/visaSdk';
+  ENVIRONMENTS,
+  Environment,
+  NETWORK_SDK_BASE_URLS,
+} from '~src/constants';
+import {
+  NetworkWebSdkFactory,
+  createNetworkSdkAdapter,
+  loadNetworkSdkFactory,
+} from '~src/handlers/networkSdk';
 import { createRequestEncryptedCardPayload } from '~src/session';
 import {
   createHttpClient,
@@ -21,12 +25,12 @@ declare global {
 
 export type ConfigOptions = {
   /**
-   * Selects the Visa script: `sandbox` (default), `production`, or `mock`
+   * Selects the network script: `sandbox` (default), `production`, or `mock`
    * (the Basis Theory mock served from the dev CDN for dev and UAT tenants).
    */
   environment?: Environment;
   /**
-   * Visa AppID issued for the tenant. Required for `sandbox` and
+   * AppID issued to you during onboarding. Required for `sandbox` and
    * `production`; the mock ignores it.
    */
   appId?: string;
@@ -44,17 +48,17 @@ export type ConfigOptions = {
    */
   locale?: string;
   /**
-   * Overrides the Visa script URL, for example to load a local mock.
+   * Overrides the network script URL, for example to load a local mock.
    */
-  visaSdkUrl?: string;
+  networkSdkUrl?: string;
   /**
    * Disables SDK telemetry.
    */
   disableTelemetry?: boolean;
 };
 
-export const resolveVisaSdkUrl = (
-  options?: Pick<ConfigOptions, 'environment' | 'visaSdkUrl' | 'appId'>
+export const resolveNetworkSdkUrl = (
+  options?: Pick<ConfigOptions, 'environment' | 'networkSdkUrl' | 'appId'>
 ): string => {
   const environment = options?.environment ?? 'sandbox';
 
@@ -62,11 +66,11 @@ export const resolveVisaSdkUrl = (
     throw new Error(`Unknown environment ${String(environment)}`);
   }
 
-  const base = options?.visaSdkUrl ?? VISA_SDK_BASE_URLS[environment];
+  const base = options?.networkSdkUrl ?? NETWORK_SDK_BASE_URLS[environment];
   const appId = options?.appId;
 
   if (!appId) {
-    if (environment === 'mock' || options?.visaSdkUrl) {
+    if (environment === 'mock' || options?.networkSdkUrl) {
       return base;
     }
 
@@ -95,11 +99,11 @@ const BasisTheoryPushProvisioning = (
   const environment: Environment = configOptions?.environment ?? 'sandbox';
   const scriptOptions = { ...configOptions, environment };
 
-  let factory: Promise<VisaWebSdkFactory> | undefined;
+  let factory: Promise<NetworkWebSdkFactory> | undefined;
 
-  const loadVisaSdk = (): Promise<VisaWebSdkFactory> => {
+  const loadNetworkSdk = (): Promise<NetworkWebSdkFactory> => {
     factory ??= Promise.resolve()
-      .then(() => loadVisaSdkFactory(resolveVisaSdkUrl(scriptOptions)))
+      .then(() => loadNetworkSdkFactory(resolveNetworkSdkUrl(scriptOptions)))
       .catch((error: Error) => {
         factory = undefined;
         throw error;
@@ -110,12 +114,12 @@ const BasisTheoryPushProvisioning = (
 
   const flow = createWalletFlow({
     getAdapter: () =>
-      loadVisaSdk().then((loaded) =>
-        createVisaSdkAdapter(loaded, (error) => {
+      loadNetworkSdk().then((loaded) =>
+        createNetworkSdkAdapter(loaded, (error) => {
           void logger.log.warn(
-            `Visa web SDK error: ${error?.message ?? 'unknown'}`,
+            `Network SDK error: ${error?.message ?? 'unknown'}`,
             {
-              code: String((error as { code?: string })?.code ?? ''),
+              networkCode: String((error as { code?: string })?.code ?? ''),
             }
           );
         })
@@ -128,17 +132,17 @@ const BasisTheoryPushProvisioning = (
   return {
     environment,
     /**
-     * Injects the Visa script ahead of time. `getSupportedWallets` loads it on
+     * Injects the network script ahead of time. `getSupportedWallets` loads it on
      * demand, so this is optional.
      */
-    loadVisaSdk,
+    loadNetworkSdk,
     /**
-     * Starts a Visa session for the card token and returns the wallets the
+     * Starts a network session for the card token and returns the wallets the
      * card can be added to, with a handler per wallet.
      */
     getSupportedWallets: flow.getSupportedWallets,
     /**
-     * Ends the Visa session. Called automatically after a wallet reports its
+     * Ends the network session. Called automatically after a wallet reports its
      * result and when the page is hidden or unloaded.
      */
     logout: flow.logout,
@@ -155,29 +159,17 @@ export type BasisTheoryPushProvisioningClient = ReturnType<
 >;
 export {
   DEFAULT_BUTTON_IDS,
-  PROVISIONING_PARTIAL_CODES,
-  PROVISIONING_SUCCESS_CODES,
-  PROVISIONING_UNKNOWN_CODES,
-  VISA_SDK_CONTAINER_ID,
-  VISA_SDK_MOCK_URL,
+  NETWORK_SDK_CONTAINER_ID,
+  NETWORK_SDK_MOCK_URL,
   WALLETS,
 } from '~src/constants';
 export type { Environment, Wallet } from '~src/constants';
 export type {
+  NonFatalError,
+  ProvisioningCode,
   ProvisioningResult,
   ProvisioningStatus,
 } from '~src/handlers/results';
-export type {
-  VisaProvisioningResult,
-  VisaResultCode,
-  VisaSdkAdapter,
-  VisaSetupResults,
-  VisaSupportedWallet,
-  VisaWalletSetup,
-  VisaWalletSetupOptions,
-  VisaWebSdk,
-  VisaWebSdkFactory,
-} from '~src/handlers/visaSdk';
 export type {
   CardArt,
   CardholderAddress,
@@ -187,7 +179,8 @@ export type {
 } from '~src/session';
 export type {
   BasisTheoryPushProvisioningError,
-  VisaSdkError,
+  ErrorCode,
+  NetworkSdkError,
 } from '~src/utils/errors';
 export type {
   AppleWalletHandler,

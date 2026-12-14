@@ -1,44 +1,53 @@
 import {
   PROVISIONING_PARTIAL_CODES,
+  PROVISIONING_SOME_DEVICES_CODES,
   PROVISIONING_SUCCESS_CODES,
   PROVISIONING_UNKNOWN_CODES,
   Wallet,
 } from '~src/constants';
 import type {
-  VisaProvisioningResult,
-  VisaResultCode,
-} from '~src/handlers/visaSdk';
+  NetworkProvisioningResult,
+  NetworkResultCode,
+} from '~src/handlers/networkSdk';
+import { ErrorCode, canonicalCode, errorCodeOf } from '~src/utils/errors';
 
 export type ProvisioningStatus = 'success' | 'partial' | 'unknown' | 'error';
 
+export type ProvisioningCode =
+  | 'card_added'
+  | 'card_added_to_some_devices'
+  | 'card_partially_added'
+  | 'outcome_unknown'
+  | 'provisioning_failed'
+  | ErrorCode;
+
+export type NonFatalError = {
+  networkCode?: string;
+  message?: string;
+};
+
 export type ProvisioningResult = {
   wallet: Wallet;
-  /**
-   * `true` only when Visa reported the card as added to the wallet.
-   */
   success: boolean;
   /**
-   * `unknown` means Visa could not confirm the outcome and the card may still
+   * `unknown` means the outcome could not be confirmed and the card may still
    * be added to the device; ask the cardholder to check before retrying.
    */
   status: ProvisioningStatus;
-  /**
-   * First Visa result or error code, for example `VPPW_1200` or
-   * `VPPW_ERROR_2007`.
-   */
-  code?: string;
+  code: ProvisioningCode;
   message?: string;
   /**
-   * Every code Visa reported. Google Wallet can report more than one.
+   * Opaque code for support. Its values can change: do not branch on it.
    */
-  codes: string[];
+  networkCode?: string;
+  networkCodes: string[];
   /**
    * Problems Google Wallet reported alongside a result that still went
    * through.
    */
-  nonFatalErrors: VisaResultCode[];
+  nonFatalErrors: NonFatalError[];
   /**
-   * Visa correlation id (`xxxxxxxx_VMCP`). Log it: Visa support needs it.
+   * Id of the attempt. Log it: support needs it.
    */
   correlationId?: string;
 };
@@ -46,35 +55,37 @@ export type ProvisioningResult = {
 const includes = (codes: readonly string[], code?: string): boolean =>
   code !== undefined && codes.includes(code);
 
-// Visa's script reports `VPPW_*` codes by default and `VW_PP_*` when its
-// legacy mapping is off; both name the same outcomes.
-const legacyCode = (code?: string): string | undefined =>
-  code?.replace(/^VW_PP_/u, 'VPPW_');
+const outcomeOf = (
+  reported?: string
+): [ProvisioningStatus, ProvisioningCode] => {
+  const code = canonicalCode(reported);
 
-const statusOf = (reported?: string): ProvisioningStatus => {
-  const code = legacyCode(reported);
-
+  if (includes(PROVISIONING_SOME_DEVICES_CODES, code)) {
+    return ['success', 'card_added_to_some_devices'];
+  }
   if (includes(PROVISIONING_SUCCESS_CODES, code)) {
-    return 'success';
+    return ['success', 'card_added'];
   }
   if (includes(PROVISIONING_PARTIAL_CODES, code)) {
-    return 'partial';
+    return ['partial', 'card_partially_added'];
   }
   if (includes(PROVISIONING_UNKNOWN_CODES, code)) {
-    return 'unknown';
+    return ['unknown', 'outcome_unknown'];
   }
 
-  return 'error';
+  return ['error', 'provisioning_failed'];
 };
 
-const reported = (entries: (VisaResultCode | undefined)[]): VisaResultCode[] =>
-  entries.filter((entry): entry is VisaResultCode =>
+const reported = (
+  entries: (NetworkResultCode | undefined)[]
+): NetworkResultCode[] =>
+  entries.filter((entry): entry is NetworkResultCode =>
     Boolean(entry?.code || entry?.message)
   );
 
 export const mapProvisioningResult = (
   wallet: Wallet,
-  result: VisaProvisioningResult | undefined,
+  result: NetworkProvisioningResult | undefined,
   fallbackCorrelationId?: string
 ): ProvisioningResult => {
   const raw = result ?? {};
@@ -85,16 +96,24 @@ export const mapProvisioningResult = (
     error ? (error.errorCodes ?? [error]) : (outcome.resultCodes ?? [outcome])
   );
   const [first] = entries;
-  const status = error ? 'error' : statusOf(first?.code);
+  const [status, code]: [ProvisioningStatus, ProvisioningCode] = error
+    ? ['error', errorCodeOf(first?.code, 'provisioning_failed')]
+    : outcomeOf(first?.code);
 
   return {
     wallet,
     success: status === 'success',
     status,
-    code: first?.code,
+    code,
     message: first?.message,
-    codes: entries.flatMap((entry) => (entry.code ? [entry.code] : [])),
-    nonFatalErrors: error ? [] : reported(outcome.nonFatalErrors ?? []),
+    networkCode: first?.code,
+    networkCodes: entries.flatMap((entry) => (entry.code ? [entry.code] : [])),
+    nonFatalErrors: error
+      ? []
+      : reported(outcome.nonFatalErrors ?? []).map((entry) => ({
+          networkCode: entry.code,
+          message: entry.message,
+        })),
     correlationId:
       error?.correlationId ?? outcome.correlationId ?? fallbackCorrelationId,
   };
