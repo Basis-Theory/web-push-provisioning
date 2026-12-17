@@ -173,7 +173,7 @@ export const createWalletFlow = ({
   let initialized = false;
   let generation = 0;
   let endedByLogout = false;
-  let initializedBy = 0;
+  let initializing = 0;
   let unloadListenerAttached = false;
 
   const logoutNetwork = async () => {
@@ -353,15 +353,29 @@ export const createWalletFlow = ({
       sdk.setLocale(locale);
     }
 
-    initializedBy = mine;
-    const nonce = await sdk.initialize();
-
-    if (generation !== mine) {
-      // A newer call that reached initialize owns the session; otherwise
-      // this initialize left a network session nobody tracks.
-      if (initializedBy === mine) {
+    // The network session is shared: one left behind by a replaced call is
+    // closed once no other call is starting or owns it.
+    const closeUntracked = async () => {
+      if (!initialized && initializing === 0) {
         await logoutNetwork();
       }
+    };
+
+    let nonce: string;
+    initializing += 1;
+
+    try {
+      nonce = await sdk.initialize();
+    } catch (error) {
+      initializing -= 1;
+      await closeUntracked();
+      throw error;
+    }
+
+    initializing -= 1;
+
+    if (generation !== mine) {
+      await closeUntracked();
       throw superseded();
     }
 

@@ -482,6 +482,46 @@ describe('wallet flow against the mock network SDK', () => {
     }
   });
 
+  it('closes the network session when both overlapping calls reject', async () => {
+    const real = WebSDK;
+    let sdk: ReturnType<NetworkWebSdkFactory> | undefined;
+    let finishFirst = () => {};
+    (window as unknown as { WebSDK: unknown }).WebSDK = ((options) => {
+      const created = real(options);
+      const { initialize } = created;
+      let calls = 0;
+      created.initialize = () => {
+        calls += 1;
+
+        return calls === 1
+          ? new Promise<void>((resolve) => {
+              finishFirst = resolve;
+            }).then(() => initialize.call(created))
+          : Promise.reject({ code: 'VDC_ERROR_409' });
+      };
+      sdk = created;
+
+      return created;
+    }) as NetworkWebSdkFactory;
+
+    try {
+      const bt = client();
+      const older = bt.getSupportedWallets('t');
+      await tick();
+      await expect(bt.getSupportedWallets('t')).rejects.toMatchObject({
+        code: 'session_locked',
+      });
+
+      finishFirst();
+      await expect(older).rejects.toThrow('called again before');
+      await expect(
+        sdk!.pushProvisioningSdk.getSupportedWallets('payload')
+      ).rejects.toMatchObject({ code: 'VW_ERROR_427' });
+    } finally {
+      (window as unknown as { WebSDK: unknown }).WebSDK = real;
+    }
+  });
+
   it('creates one network SDK instance for overlapping first calls', async () => {
     const captured = captureSdk();
 
