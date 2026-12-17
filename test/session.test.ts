@@ -113,6 +113,33 @@ describe('requestEncryptedCardPayload', () => {
         tokenId: 'token-id',
         cardholderInfo,
       })
-    ).rejects.toThrow('Payload request failed with status 502');
+    ).rejects.toMatchObject({
+      name: 'BasisTheoryPushProvisioningError',
+      status: 502,
+      message: 'Payload request failed with status 502',
+    });
+  });
+
+  it('keeps the status when the error body is not JSON', async () => {
+    fetchMock.mockResolvedValue({
+      ...jsonResponse(403, undefined),
+      json: () =>
+        Promise.reject(new SyntaxError('Unexpected end of JSON input')),
+    } as Response);
+
+    await expect(
+      requestEncryptedCardPayload({ nonce: 'n', tokenId: 'token-id' })
+    ).rejects.toMatchObject({
+      name: 'BasisTheoryPushProvisioningError',
+      status: 403,
+    });
+  });
+
+  it('rejects a success response without a payload', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, {}));
+
+    await expect(
+      requestEncryptedCardPayload({ nonce: 'n', tokenId: 'token-id' })
+    ).rejects.toThrow('did not include an encrypted card payload');
   });
 });

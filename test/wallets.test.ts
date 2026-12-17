@@ -446,6 +446,75 @@ describe('wallet flow against the mock network SDK', () => {
     }
   });
 
+  it('keeps the current session when a result arrives from a replaced one', async () => {
+    WebSDK.mock.configure({ resultDelayMs: 20 });
+    const bt = client();
+    const first = await bt.getSupportedWallets('t');
+    const late = first.appleWallet!();
+    await click('add-to-apple-wallet-button');
+
+    const second = await bt.getSupportedWallets('t');
+    await expect(late).resolves.toMatchObject({ wallet: 'APPLE' });
+
+    WebSDK.mock.configure({ resultDelayMs: 0 });
+    const pending = second.googleWallet!();
+    await click('add-to-google-wallet-button');
+    await expect(pending).resolves.toMatchObject({ success: true });
+  });
+
+  it('ends the network session when logout is called during the payload request', async () => {
+    const captured = captureSdk();
+    const pendingFetch = deferNextFetch();
+
+    try {
+      const bt = client();
+      const call = bt.getSupportedWallets('t');
+      const finishFetch = await pendingFetch;
+      await bt.logout();
+      finishFetch(payloadResponse('late'));
+
+      await expect(call).rejects.toThrow('was ended before');
+      await expect(
+        captured.instances[0].pushProvisioningSdk.getSupportedWallets('payload')
+      ).rejects.toMatchObject({ code: 'VW_ERROR_427' });
+    } finally {
+      captured.restore();
+    }
+  });
+
+  it('creates one network SDK instance for overlapping first calls', async () => {
+    const captured = captureSdk();
+
+    try {
+      const bt = client();
+      const older = bt.getSupportedWallets('t');
+      const newer = bt.getSupportedWallets('t');
+
+      await expect(older).rejects.toThrow('called again before');
+      await expect(newer).resolves.toMatchObject({
+        wallets: expect.any(Array),
+      });
+      expect(captured.instances).toHaveLength(1);
+    } finally {
+      captured.restore();
+    }
+  });
+
+  it('sends card art given to getSupportedWallets', async () => {
+    await client().getSupportedWallets('t', {
+      cardArt: { imageId: 'image', termsId: 'terms', profileId: 'profile' },
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as {
+      card_art: unknown;
+    };
+    expect(body.card_art).toEqual({
+      image_id: 'image',
+      terms_id: 'terms',
+      profile_id: 'profile',
+    });
+  });
+
   it('maps a partial Google result', async () => {
     const bt = client();
     const { googleWallet } = await bt.getSupportedWallets('t');

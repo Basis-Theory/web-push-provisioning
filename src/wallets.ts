@@ -167,10 +167,13 @@ export const createWalletFlow = ({
   logger,
 }: WalletFlowDependencies): WalletFlow => {
   let adapter: NetworkSdkAdapter | undefined;
+  let adapterLoad: Promise<NetworkSdkAdapter> | undefined;
   let renderedContainerId: string | undefined;
   let session: Session | undefined;
   let initialized = false;
   let generation = 0;
+  let endedByLogout = false;
+  let initializedBy = 0;
   let unloadListenerAttached = false;
 
   const logoutNetwork = async () => {
@@ -183,7 +186,7 @@ export const createWalletFlow = ({
     }
   };
 
-  const logout = async (): Promise<void> => {
+  const endSession = async (): Promise<void> => {
     session = undefined;
 
     if (!initialized) {
@@ -192,6 +195,13 @@ export const createWalletFlow = ({
 
     initialized = false;
     await logoutNetwork();
+  };
+
+  const logout = (): Promise<void> => {
+    generation += 1;
+    endedByLogout = true;
+
+    return endSession();
   };
 
   const attachUnloadListener = () => {
@@ -206,7 +216,11 @@ export const createWalletFlow = ({
   };
 
   const ensureRendered = async (containerId?: string) => {
-    adapter ??= await getAdapter();
+    adapterLoad ??= getAdapter().catch((error: Error) => {
+      adapterLoad = undefined;
+      throw error;
+    });
+    adapter = await adapterLoad;
     const target = resolveContainerId(containerId);
 
     if (renderedContainerId !== target) {
@@ -280,7 +294,11 @@ export const createWalletFlow = ({
                 traceId: current.traceId ?? '',
               });
 
-              void logout().then(() => resolve(result));
+              // A result from a session that was already replaced must not
+              // end the one that replaced it.
+              void (session === current ? endSession() : Promise.resolve()).then(
+                () => resolve(result)
+              );
             },
           },
         });
@@ -312,28 +330,36 @@ export const createWalletFlow = ({
       throw new Error('cardTokenId is required');
     }
 
-    // Guards against overlapping calls: only the newest invocation may own
-    // the network session or tear it down.
-    const mine = ++generation;
+    // Only the newest call may own the network session or tear it down.
+    generation += 1;
+    endedByLogout = false;
+    const mine = generation;
     const superseded = () =>
       new Error(
-        'getSupportedWallets was called again before this call completed'
+        endedByLogout
+          ? 'The push provisioning session was ended before this call completed'
+          : 'getSupportedWallets was called again before this call completed'
       );
 
-    await logout();
+    await endSession();
     const sdk = await ensureRendered(options.containerId);
     attachUnloadListener();
+
+    if (generation !== mine) {
+      throw superseded();
+    }
 
     if (locale) {
       sdk.setLocale(locale);
     }
 
+    initializedBy = mine;
     const nonce = await sdk.initialize();
 
     if (generation !== mine) {
-      // A newer call that already initialized owns the session; otherwise
+      // A newer call that reached initialize owns the session; otherwise
       // this initialize left a network session nobody tracks.
-      if (!initialized) {
+      if (initializedBy === mine) {
         await logoutNetwork();
       }
       throw superseded();
@@ -353,16 +379,21 @@ export const createWalletFlow = ({
         cardArt: options.cardArt,
         correlationId: options.correlationId,
       }));
+
+      if (generation !== mine) {
+        throw superseded();
+      }
+
       supported = await sdk.getSupportedWallets(encryptedCardPayload);
+
+      if (generation !== mine) {
+        throw superseded();
+      }
     } catch (error) {
       if (generation === mine) {
-        await logout();
+        await endSession();
       }
       throw error;
-    }
-
-    if (generation !== mine) {
-      throw superseded();
     }
 
     const current: Session = {

@@ -20,7 +20,7 @@ The page needs a button per wallet in the DOM before provisioning starts: the ne
 ```typescript
 import { BasisTheoryPushProvisioning } from '@basis-theory/web-push-provisioning';
 
-const bt = BasisTheoryPushProvisioning('<SESSION_OR_PUBLIC_API_KEY>', {
+const bt = BasisTheoryPushProvisioning('<SESSION_KEY>', {
   environment: 'sandbox', // or 'production'
   appId: '<APP_ID>',
 });
@@ -65,7 +65,7 @@ function showResult(result) {
 }
 ```
 
-The API key must be a Basis Theory session key or public key. Private keys must never be used in the browser.
+The key must be the `session_key` of a Basis Theory session that your backend authorized for this card, with a rule that grants `token:card:push-provision` on that one token id. A public key alone is rejected with `403`, and private keys must never be used in the browser. The [wallet example](examples/wallet/README.md) shows the session and the backend call.
 
 ### Options
 
@@ -90,7 +90,7 @@ The API key must be a Basis Theory session key or public key. Private keys must 
 
 The wallets need the cardholder's name, phone number and billing address. Pass them as `cardholderInfo`, or store them on the card token as `cardholder_name` and a `billing_address` with `line1`, `city`, `state_code`, `postal_code`, `country_code` and `phone_number`. When both exist, `cardholderInfo` is used.
 
-Returns `{ wallets, appleWallet, googleWallet }`. A handler is present only when that wallet was returned for the card. Failures from the network SDK reject with a `NetworkSdkError` carrying `code`, `networkCode` and `correlationId`; Basis Theory API errors reject with a `BasisTheoryPushProvisioningError`.
+Returns `{ wallets, appleWallet, googleWallet }`. A handler is present only when that wallet was returned for the card. Failures from the network SDK reject with a `NetworkSdkError` carrying `code`, `networkCode` and `correlationId`; Basis Theory API errors reject with a `BasisTheoryPushProvisioningError` carrying the HTTP `status`. Anything else rejects with a plain `Error` that has no `code`: the network script did not load, the container is missing, the call was replaced by a newer `getSupportedWallets` or by `logout`, or the handler's session has ended.
 
 `NetworkSdkError.code` is one of `session_locked` (too many attempts; wait before retrying), `session_invalid` (the session expired or was rejected; start again), `session_not_started`, `no_wallets_available` (the card cannot be added to any wallet), `button_not_found` (the wallet's button is not in the DOM) or `network_error`.
 
@@ -129,7 +129,7 @@ Once any wallet reports a result the network session ends (`logout()`), so the o
 Until you have an AppID, the dev CDN serves a mock of the network script that works with the tenant's test Signature Secret. Dev and UAT integrations both load it from there with `environment: 'mock'`; no `appId` is needed. Configure the secret before the first `getSupportedWallets` call, either by defining `window.WebSDKMockConfig` before the script loads or by preloading the script:
 
 ```typescript
-const bt = BasisTheoryPushProvisioning('<PUBLIC_API_KEY>', {
+const bt = BasisTheoryPushProvisioning('<SESSION_KEY>', {
   environment: 'mock',
 });
 await bt.loadNetworkSdk();

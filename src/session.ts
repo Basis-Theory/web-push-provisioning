@@ -80,19 +80,30 @@ export const createRequestEncryptedCardPayload =
       correlationId
     );
 
-    const body = (await response.json()) as unknown;
+    const body = (await response.json().catch(() => undefined)) as unknown;
 
     if (!response.ok) {
-      if (isApiError(body)) {
-        processApiError(body);
-      }
-
-      throw new Error(`Payload request failed with status ${response.status}`);
+      processApiError(
+        isApiError(body)
+          ? { ...body, status: body.status ?? response.status }
+          : {
+              status: response.status,
+              detail: `Payload request failed with status ${response.status}`,
+            }
+      );
     }
 
-    const { encrypted_card_payload: encryptedCardPayload } = body as {
-      encrypted_card_payload: string;
-    };
+    const encryptedCardPayload = (
+      body as { encrypted_card_payload?: unknown } | undefined
+    )?.encrypted_card_payload;
+
+    if (typeof encryptedCardPayload !== 'string' || !encryptedCardPayload) {
+      return processApiError({
+        status: response.status,
+        detail:
+          'The payload response did not include an encrypted card payload',
+      });
+    }
 
     return {
       encryptedCardPayload,

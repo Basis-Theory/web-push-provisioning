@@ -77,6 +77,7 @@ export const ERROR_CODES: Partial<
   >
 > = {
   VDC_ERROR_409: 'session_locked',
+  VDC_ERROR_401: 'session_invalid',
   VDC_ERROR_403: 'session_invalid',
   VW_ERROR_427: 'session_not_started',
   VPPW_ERROR_004: 'no_wallets_available',

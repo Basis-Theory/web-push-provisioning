@@ -65,7 +65,9 @@ const errorCodeOf = <T extends string>(
 ): ErrorCode | T => {
   const code = canonicalCode(reported);
 
-  return (code && ERROR_CODES[code]) || fallback;
+  return (
+    (code && Object.hasOwn(ERROR_CODES, code) && ERROR_CODES[code]) || fallback
+  );
 };
 
 const toNetworkSdkError = (cause: unknown): NetworkSdkError => {
@@ -86,9 +88,7 @@ const toNetworkSdkError = (cause: unknown): NetworkSdkError => {
         : 'The network SDK reported an error';
   const networkCode = typeof source.code === 'string' ? source.code : undefined;
 
-  const error = (
-    cause instanceof Error ? cause : new Error(message)
-  ) as NetworkSdkError;
+  const error = new Error(message, { cause }) as NetworkSdkError;
   error.name = 'NetworkSdkError';
   error.code = errorCodeOf(networkCode, 'network_error');
   error.networkCode = networkCode;

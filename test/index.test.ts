@@ -1,3 +1,4 @@
+import * as publicApi from '~src/index';
 import { BasisTheoryPushProvisioning, resolveNetworkSdkUrl } from '~src/index';
 
 describe('resolveNetworkSdkUrl', () => {
@@ -71,5 +72,18 @@ describe('BasisTheoryPushProvisioning', () => {
     });
 
     await expect(sdk.loadNetworkSdk()).rejects.toThrow('appId is required');
+  });
+});
+
+describe('public exports', () => {
+  it('exposes only network-neutral names', () => {
+    expect(Object.keys(publicApi).sort()).toEqual([
+      'BasisTheoryPushProvisioning',
+      'DEFAULT_BUTTON_IDS',
+      'NETWORK_SDK_CONTAINER_ID',
+      'NETWORK_SDK_MOCK_URL',
+      'WALLETS',
+      'resolveNetworkSdkUrl',
+    ]);
   });
 });

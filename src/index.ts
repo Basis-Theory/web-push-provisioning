@@ -82,7 +82,8 @@ export const resolveNetworkSdkUrl = (
 
 /**
  * Creates a push provisioning client. `apiKey` must be a Basis Theory
- * session key or public key; private keys must never be used in the browser.
+ * session key authorized for the card; public keys are rejected by the API
+ * and private keys must never be used in the browser.
  */
 const BasisTheoryPushProvisioning = (
   apiKey: string,
