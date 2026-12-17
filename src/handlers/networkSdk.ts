@@ -1,66 +1,63 @@
-import { VISA_SDK_GLOBAL_NAME, Wallet } from '~src/constants';
+import { NETWORK_SDK_GLOBAL_NAME, Wallet } from '~src/constants';
 import { loadScript } from '~src/handlers/loadScript';
-import { toVisaSdkError } from '~src/utils/errors';
+import { toNetworkSdkError } from '~src/utils/errors';
 
-export type VisaSupportedWallet = {
+export type NetworkSupportedWallet = {
   walletName: string;
   walletLogo?: string;
   walletStatus?: string;
 };
 
-export type VisaResultCode = {
+export type NetworkResultCode = {
   code?: string;
   message?: string;
 };
 
-export type VisaProvisioningError = VisaResultCode & {
+export type NetworkProvisioningError = NetworkResultCode & {
   correlationId?: string;
-  errorCodes?: VisaResultCode[];
+  errorCodes?: NetworkResultCode[];
 };
 
-export type VisaProvisioningOutcome = VisaResultCode & {
+export type NetworkProvisioningOutcome = NetworkResultCode & {
   correlationId?: string;
-  resultCodes?: VisaResultCode[];
-  nonFatalErrors?: VisaResultCode[];
+  resultCodes?: NetworkResultCode[];
+  nonFatalErrors?: NetworkResultCode[];
 };
 
 /**
- * What Visa passes to `provisioningResultCallback`: exactly one of `result`
- * or `error`. Apple Wallet reports a single `code` and `message`; Google
- * Wallet reports arrays (`resultCodes`, `errorCodes`).
+ * Exactly one of `result` or `error`. Apple Wallet reports a single `code`
+ * and `message`; Google Wallet reports arrays.
  */
-export type VisaProvisioningResult = {
-  result?: VisaProvisioningOutcome;
-  error?: VisaProvisioningError;
+export type NetworkProvisioningResult = {
+  result?: NetworkProvisioningOutcome;
+  error?: NetworkProvisioningError;
 };
 
-export type VisaWalletSetupResult = VisaResultCode & {
+export type NetworkWalletSetupResult = NetworkResultCode & {
   status?: 'SETUP_SUCCESS' | 'SETUP_FAILURE' | (string & {});
 };
 
 /**
  * Setting up a list of wallets always resolves, with one entry per wallet.
  */
-export type VisaSetupResults = Partial<Record<Wallet, VisaWalletSetupResult>>;
+export type NetworkSetupResults = Partial<Record<Wallet, NetworkWalletSetupResult>>;
 
-export type VisaWalletSetupOptions = {
+export type NetworkWalletSetupOptions = {
   buttonId: string;
-  provisioningResultCallback: (result: VisaProvisioningResult) => void;
+  provisioningResultCallback: (result: NetworkProvisioningResult) => void;
   provisionCardToGoogleAccount?: boolean;
   provisionDeviceToken?: boolean;
 };
 
-export type VisaWalletSetup = {
+export type NetworkWalletSetup = {
   wallet: Wallet;
-  options: VisaWalletSetupOptions;
+  options: NetworkWalletSetupOptions;
 };
 
 /**
- * Surface of the live Visa bundle the wrapper depends on. Push provisioning
- * methods live under `pushProvisioningSdk`, not at the top level as in the
- * draft guide.
+ * Surface of the network script the wrapper depends on.
  */
-export type VisaWebSdk = {
+export type NetworkWebSdk = {
   render: (containerId: string) => Promise<unknown>;
   setLocale?: (locale: string) => void;
   initialize: () => Promise<{ encNonce: string }>;
@@ -70,59 +67,59 @@ export type VisaWebSdk = {
     SUPPORTED_WALLETS: Record<string, string>;
     getSupportedWallets: (
       encryptedCardPayload: string
-    ) => Promise<VisaSupportedWallet[]>;
+    ) => Promise<NetworkSupportedWallet[]>;
     setupPushProvisionSDK: (
       encryptedCardPayload: string,
-      wallets: VisaWalletSetup[]
+      wallets: NetworkWalletSetup[]
     ) => Promise<unknown>;
   };
 };
 
-export type VisaWebSdkFactory = (options?: {
+export type NetworkWebSdkFactory = (options?: {
   onError?: (error: Error) => void;
-}) => VisaWebSdk;
+}) => NetworkWebSdk;
 
 /**
- * The seam between the wrapper and whichever script backs it: Visa's hosted
- * bundle or the mock. Nothing above this layer knows where the methods live
- * or how their failures are shaped.
+ * The seam between the wrapper and whichever script backs it: the network's
+ * hosted bundle or the mock. Nothing above this layer knows where the methods
+ * live or how their failures are shaped.
  */
-export type VisaSdkAdapter = {
+export type NetworkSdkAdapter = {
   render: (containerId: string) => Promise<void>;
   setLocale: (locale: string) => void;
   initialize: () => Promise<string>;
   getSupportedWallets: (
     encryptedCardPayload: string
-  ) => Promise<VisaSupportedWallet[]>;
+  ) => Promise<NetworkSupportedWallet[]>;
   setupPushProvisioning: (
     encryptedCardPayload: string,
-    wallets: VisaWalletSetup[]
-  ) => Promise<VisaSetupResults>;
+    wallets: NetworkWalletSetup[]
+  ) => Promise<NetworkSetupResults>;
   logout: () => Promise<void>;
   getCorrelationId: () => string | undefined;
 };
 
-export const loadVisaSdkFactory = (url: string): Promise<VisaWebSdkFactory> =>
-  loadScript(url, { globalName: VISA_SDK_GLOBAL_NAME }).then((global) => {
+export const loadNetworkSdkFactory = (url: string): Promise<NetworkWebSdkFactory> =>
+  loadScript(url, { globalName: NETWORK_SDK_GLOBAL_NAME }).then((global) => {
     if (typeof global !== 'function') {
-      throw new Error(`${VISA_SDK_GLOBAL_NAME} is not a constructor`);
+      throw new Error(`${NETWORK_SDK_GLOBAL_NAME} is not a constructor`);
     }
 
-    return global as VisaWebSdkFactory;
+    return global as NetworkWebSdkFactory;
   });
 
 const guard = async <T>(call: () => Promise<T>): Promise<T> => {
   try {
     return await call();
   } catch (error) {
-    throw toVisaSdkError(error);
+    throw toNetworkSdkError(error);
   }
 };
 
-export const createVisaSdkAdapter = (
-  factory: VisaWebSdkFactory,
+export const createNetworkSdkAdapter = (
+  factory: NetworkWebSdkFactory,
   onError?: (error: Error) => void
-): VisaSdkAdapter => {
+): NetworkSdkAdapter => {
   const sdk = factory({ onError });
 
   return {
@@ -136,7 +133,7 @@ export const createVisaSdkAdapter = (
         const { encNonce } = await sdk.initialize();
 
         if (typeof encNonce !== 'string' || !encNonce) {
-          throw new Error('The Visa web SDK did not return a nonce');
+          throw new Error('The network SDK did not return a nonce');
         }
 
         return encNonce;
@@ -156,10 +153,10 @@ export const createVisaSdkAdapter = (
           encryptedCardPayload,
           wallets
         )) as
-          (VisaSetupResults & { error?: VisaProvisioningError }) | undefined;
+          (NetworkSetupResults & { error?: NetworkProvisioningError }) | undefined;
 
         if (results?.error) {
-          throw toVisaSdkError(results.error);
+          throw toNetworkSdkError(results.error);
         }
 
         return results ?? {};

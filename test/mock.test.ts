@@ -33,7 +33,7 @@ type MockFactory = ((options?: { onError?: (e: Error) => void }) => MockSdk) & {
 
 const secret = 'test-signature-secret';
 
-// Port of vault-api VisaPayloadCrypto.VerifyNonce.
+// Port of the vault-api nonce verification.
 const verifyNonce = (encNonce: string, key: string, now = Date.now()) => {
   const [header, payload, signature] = encNonce.split('.');
   const parsed = JSON.parse(
@@ -63,7 +63,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const expectCode = async (promise: Promise<unknown>, code: string) =>
   expect(promise).rejects.toMatchObject({ code });
 
-describe('mock Visa web SDK', () => {
+describe('mock network SDK', () => {
   let WebSDK: MockFactory;
 
   beforeAll(() => {

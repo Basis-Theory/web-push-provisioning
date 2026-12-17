@@ -1,7 +1,7 @@
 import {
   DEFAULT_BUTTON_IDS,
-  VISA_SDK_CONTAINER_ID,
-  VISA_SETUP_FAILURE,
+  NETWORK_SDK_CONTAINER_ID,
+  SETUP_FAILURE,
   WALLETS,
   Wallet,
 } from '~src/constants';
@@ -10,17 +10,19 @@ import {
   mapProvisioningResult,
 } from '~src/handlers/results';
 import {
-  VisaSdkAdapter,
-  VisaSetupResults,
-  VisaSupportedWallet,
-  VisaWalletSetup,
-  VisaWalletSetupOptions,
-} from '~src/handlers/visaSdk';
+  NetworkSdkAdapter,
+  NetworkSetupResults,
+  NetworkSupportedWallet,
+  NetworkWalletSetup,
+  NetworkWalletSetupOptions,
+} from '~src/handlers/networkSdk';
 import type {
+  CardArt,
+  CardholderInfo,
   EncryptedCardPayloadRequest,
   EncryptedCardPayloadResponse,
 } from '~src/session';
-import { toVisaSdkError } from '~src/utils/errors';
+import { toNetworkSdkError } from '~src/utils/errors';
 import type { Logger } from '~src/utils/logging';
 
 export type WalletStatus =
@@ -34,7 +36,7 @@ export type SupportedWallet = {
 
 export type WalletHandlerOptions = {
   /**
-   * Id of the button that starts provisioning. The Visa SDK binds the click
+   * Id of the button that starts provisioning. The network SDK binds the click
    * itself, so the element must already be in the DOM. Defaults to
    * `add-to-apple-wallet-button` and `add-to-google-wallet-button`.
    */
@@ -44,7 +46,7 @@ export type WalletHandlerOptions = {
 export type GoogleWalletHandlerOptions = WalletHandlerOptions & {
   /**
    * Also save the card to the cardholder's Google account, which shares the
-   * card number with Google. Defaults to `false`; it needs Visa onboarding
+   * card number with Google. Defaults to `false`; it needs network onboarding
    * configuration and your own cardholder disclosures.
    */
   provisionCardToGoogleAccount?: boolean;
@@ -64,11 +66,22 @@ export type GoogleWalletHandler = (
 
 export type SupportedWalletsOptions = {
   /**
-   * Id of the element the Visa SDK renders into. When omitted a hidden
+   * Id of the element the network SDK renders into. When omitted a hidden
    * `web_sdk_container_id` div is appended to the body.
    */
   containerId?: string;
   correlationId?: string;
+  /**
+   * The cardholder's name, phone number and billing address. The SDK sends
+   * them to the Basis Theory API with the session key. Leave it out when the
+   * card token stores them.
+   */
+  cardholderInfo?: CardholderInfo;
+  /**
+   * Mastercard card art for this card. Leave it out to use the default
+   * configured for your tenant.
+   */
+  cardArt?: CardArt;
 };
 
 export type SupportedWalletsResponse = {
@@ -94,12 +107,12 @@ export type WalletFlow = {
 type Session = {
   encryptedCardPayload: string;
   traceId?: string;
-  setups: Map<Wallet, VisaWalletSetup>;
-  pendingSetup?: Promise<VisaSetupResults>;
+  setups: Map<Wallet, NetworkWalletSetup>;
+  pendingSetup?: Promise<NetworkSetupResults>;
 };
 
 type WalletFlowDependencies = {
-  getAdapter: () => Promise<VisaSdkAdapter>;
+  getAdapter: () => Promise<NetworkSdkAdapter>;
   locale?: string;
   requestEncryptedCardPayload: (
     request: EncryptedCardPayloadRequest
@@ -119,19 +132,19 @@ const resolveContainerId = (containerId?: string): string => {
     return containerId;
   }
 
-  if (!document.getElementById(VISA_SDK_CONTAINER_ID)) {
+  if (!document.getElementById(NETWORK_SDK_CONTAINER_ID)) {
     const container = document.createElement('div');
-    container.id = VISA_SDK_CONTAINER_ID;
+    container.id = NETWORK_SDK_CONTAINER_ID;
     document.body.appendChild(container);
   }
 
-  return VISA_SDK_CONTAINER_ID;
+  return NETWORK_SDK_CONTAINER_ID;
 };
 
 const googleSetupOptions = (
   options: GoogleWalletHandlerOptions
 ): Pick<
-  VisaWalletSetupOptions,
+  NetworkWalletSetupOptions,
   'provisionCardToGoogleAccount' | 'provisionDeviceToken'
 > => {
   const provisionCardToGoogleAccount =
@@ -153,24 +166,27 @@ export const createWalletFlow = ({
   requestEncryptedCardPayload,
   logger,
 }: WalletFlowDependencies): WalletFlow => {
-  let adapter: VisaSdkAdapter | undefined;
+  let adapter: NetworkSdkAdapter | undefined;
+  let adapterLoad: Promise<NetworkSdkAdapter> | undefined;
   let renderedContainerId: string | undefined;
   let session: Session | undefined;
   let initialized = false;
   let generation = 0;
+  let endedByLogout = false;
+  let initializing = 0;
   let unloadListenerAttached = false;
 
-  const logoutVisa = async () => {
+  const logoutNetwork = async () => {
     try {
       await adapter?.logout();
     } catch (error) {
       void logger.log.warn(
-        `Visa web SDK logout failed: ${(error as Error).message}`
+        `Network SDK logout failed: ${(error as Error).message}`
       );
     }
   };
 
-  const logout = async (): Promise<void> => {
+  const endSession = async (): Promise<void> => {
     session = undefined;
 
     if (!initialized) {
@@ -178,7 +194,14 @@ export const createWalletFlow = ({
     }
 
     initialized = false;
-    await logoutVisa();
+    await logoutNetwork();
+  };
+
+  const logout = (): Promise<void> => {
+    generation += 1;
+    endedByLogout = true;
+
+    return endSession();
   };
 
   const attachUnloadListener = () => {
@@ -193,7 +216,11 @@ export const createWalletFlow = ({
   };
 
   const ensureRendered = async (containerId?: string) => {
-    adapter ??= await getAdapter();
+    adapterLoad ??= getAdapter().catch((error: Error) => {
+      adapterLoad = undefined;
+      throw error;
+    });
+    adapter = await adapterLoad;
     const target = resolveContainerId(containerId);
 
     if (renderedContainerId !== target) {
@@ -204,12 +231,12 @@ export const createWalletFlow = ({
     return adapter;
   };
 
-  // Handlers called in the same tick share one Visa setup call: the wallet
+  // Handlers called in the same tick share one network setup call: the wallet
   // scripts do not tolerate being initialized twice on the same button.
   const setUp = (
     current: Session,
-    sdk: VisaSdkAdapter
-  ): Promise<VisaSetupResults> => {
+    sdk: NetworkSdkAdapter
+  ): Promise<NetworkSetupResults> => {
     current.pendingSetup ??= Promise.resolve().then(() => {
       current.pendingSetup = undefined;
 
@@ -261,12 +288,17 @@ export const createWalletFlow = ({
               void logger.log.info('push-provisioning-result', {
                 wallet,
                 status: result.status,
-                code: result.code ?? '',
+                code: result.code,
+                networkCode: result.networkCode ?? '',
                 correlationId: result.correlationId ?? '',
                 traceId: current.traceId ?? '',
               });
 
-              void logout().then(() => resolve(result));
+              // A result from a session that was already replaced must not
+              // end the one that replaced it.
+              void (session === current ? endSession() : Promise.resolve()).then(
+                () => resolve(result)
+              );
             },
           },
         });
@@ -275,8 +307,8 @@ export const createWalletFlow = ({
           .then((results) => {
             const setup = results[wallet];
 
-            if (setup?.status === VISA_SETUP_FAILURE) {
-              throw toVisaSdkError({
+            if (setup?.status === SETUP_FAILURE) {
+              throw toNetworkSdkError({
                 ...setup,
                 correlationId: sdk.getCorrelationId(),
               });
@@ -298,30 +330,52 @@ export const createWalletFlow = ({
       throw new Error('cardTokenId is required');
     }
 
-    // Guards against overlapping calls: only the newest invocation may own
-    // the Visa session or tear it down.
-    const mine = ++generation;
+    // Only the newest call may own the network session or tear it down.
+    generation += 1;
+    endedByLogout = false;
+    const mine = generation;
     const superseded = () =>
       new Error(
-        'getSupportedWallets was called again before this call completed'
+        endedByLogout
+          ? 'The push provisioning session was ended before this call completed'
+          : 'getSupportedWallets was called again before this call completed'
       );
 
-    await logout();
+    await endSession();
     const sdk = await ensureRendered(options.containerId);
     attachUnloadListener();
+
+    if (generation !== mine) {
+      throw superseded();
+    }
 
     if (locale) {
       sdk.setLocale(locale);
     }
 
-    const nonce = await sdk.initialize();
+    // The network session is shared: one left behind by a replaced call is
+    // closed once no other call is starting or owns it.
+    const closeUntracked = async () => {
+      if (!initialized && initializing === 0) {
+        await logoutNetwork();
+      }
+    };
+
+    let nonce: string;
+    initializing += 1;
+
+    try {
+      nonce = await sdk.initialize();
+    } catch (error) {
+      initializing -= 1;
+      await closeUntracked();
+      throw error;
+    }
+
+    initializing -= 1;
 
     if (generation !== mine) {
-      // A newer call that already initialized owns the session; otherwise
-      // this initialize left Visa with a session nobody tracks.
-      if (!initialized) {
-        await logoutVisa();
-      }
+      await closeUntracked();
       throw superseded();
     }
 
@@ -329,24 +383,31 @@ export const createWalletFlow = ({
 
     let encryptedCardPayload: string;
     let traceId: string | undefined;
-    let supported: VisaSupportedWallet[];
+    let supported: NetworkSupportedWallet[];
 
     try {
       ({ encryptedCardPayload, traceId } = await requestEncryptedCardPayload({
         nonce,
         tokenId: cardTokenId,
+        cardholderInfo: options.cardholderInfo,
+        cardArt: options.cardArt,
         correlationId: options.correlationId,
       }));
+
+      if (generation !== mine) {
+        throw superseded();
+      }
+
       supported = await sdk.getSupportedWallets(encryptedCardPayload);
+
+      if (generation !== mine) {
+        throw superseded();
+      }
     } catch (error) {
       if (generation === mine) {
-        await logout();
+        await endSession();
       }
       throw error;
-    }
-
-    if (generation !== mine) {
-      throw superseded();
     }
 
     const current: Session = {

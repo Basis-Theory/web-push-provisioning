@@ -15,7 +15,7 @@
     GOOGLE: byId('google-wallet-logo'),
   };
   // Saving to the Google account shares the card number with Google. It is on
-  // here to exercise both Google paths; a real page needs Visa's enablement
+  // here to exercise both Google paths; a real page needs it enabled for the program
   // and cardholder disclosures first.
   const handlerOptions = {
     APPLE: {},
@@ -136,7 +136,7 @@
         'scenario'
       );
 
-      await client.loadVisaSdk();
+      await client.loadNetworkSdk();
       window.WebSDK.mock.configure({
         signatureSecret: config.mockSignatureSecret,
         ...(scenario ? { scenario } : {}),
@@ -163,6 +163,7 @@
       const { wallets, appleWallet, googleWallet } =
         await client.getSupportedWallets(config.cardTokenId, {
           containerId: 'web_sdk_container_id',
+          cardholderInfo: config.cardholderInfo,
         });
 
       if (!isCurrent()) {
