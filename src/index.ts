@@ -144,7 +144,7 @@ const BasisTheoryPushProvisioning = (
     getSupportedWallets: flow.getSupportedWallets,
     /**
      * Ends the network session. Called automatically after a wallet reports its
-     * result and when the page is hidden or unloaded.
+     * result and when the cardholder leaves the page.
      */
     logout: flow.logout,
   };

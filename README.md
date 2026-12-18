@@ -122,7 +122,7 @@ At least one of the two Google options must stay `true`. `provisionCardToGoogleA
 
 `unknown` means the outcome could not be confirmed and the card may still reach the device, so do not present it as a failure. `card_added_to_some_devices` means the card was added to some of the Apple devices the cardholder selected. `card_partially_added` means Google Wallet added the card to the device or to the Google account, but not both.
 
-Once any wallet reports a result the network session ends (`logout()`), so the other wallet's handler stays pending and the page should call `getSupportedWallets` again. The session also ends when the page is hidden or unloaded, and on an explicit `bt.logout()`.
+Once any wallet reports a result the network session ends (`logout()`), so the other wallet's handler stays pending and the page should call `getSupportedWallets` again. The session also ends when the cardholder leaves the page, and on an explicit `bt.logout()`. Switching to another tab does not end it.
 
 ### Mock network SDK for dev and UAT
 

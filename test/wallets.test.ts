@@ -636,6 +636,27 @@ describe('wallet flow against the mock network SDK', () => {
     await expect(google).resolves.toMatchObject({ success: true });
   });
 
+  it('reports a wallet setup failure to telemetry', async () => {
+    const bt = client('key_test', true);
+    const { appleWallet, googleWallet } = await bt.getSupportedWallets('t');
+
+    void googleWallet!();
+    await expect(appleWallet!({ buttonId: 'nope' })).rejects.toThrow();
+    await tick();
+
+    const reported = fetchMock.mock.calls
+      .filter(([url]) => url.includes('datadoghq.com'))
+      .map(([, init]) => JSON.parse(init.body as string) as object);
+
+    expect(reported).toContainEqual(
+      expect.objectContaining({
+        message: 'Network SDK error: Button not found: nope',
+        networkCode: 'VPPW_ERROR_002',
+        wallet: 'APPLE',
+      })
+    );
+  });
+
   it('rejects the handler when the network fails the whole setup', async () => {
     WebSDK.mock.configure({ nonceTtlMs: 200 });
     const { appleWallet } = await client().getSupportedWallets('t');
