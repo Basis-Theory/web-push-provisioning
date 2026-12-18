@@ -308,10 +308,17 @@ export const createWalletFlow = ({
             const setup = results[wallet];
 
             if (setup?.status === SETUP_FAILURE) {
-              throw toNetworkSdkError({
+              const error = toNetworkSdkError({
                 ...setup,
                 correlationId: sdk.getCorrelationId(),
               });
+
+              void logger.log.warn(`Network SDK error: ${error.message}`, {
+                networkCode: error.networkCode ?? '',
+                wallet,
+              });
+
+              throw error;
             }
           })
           .catch((error: Error) => {
