@@ -96,7 +96,7 @@ const authorizeSession = async (nonce) => {
       {
         description: 'Push provisioning for one card',
         priority: 1,
-        transform: 'reveal',
+        transform: 'redact',
         permissions: ['token:card:push-provision'],
         conditions: [
           {
