@@ -88,10 +88,9 @@
   },
   "alias": {},
   "resolutions": {
+    "@semantic-release/npm": "npm:@semantic-release/error@^4.0.0",
     "cliui": "^8.0.1",
-    "eslint-config-get-off-my-lawn/semver": "^7.7.3",
-    "npm": "^11.21.1",
-    "tar": "^8.1.10"
+    "eslint-config-get-off-my-lawn/semver": "^7.7.3"
   },
   "engines": {
     "node": ">=18.x"
